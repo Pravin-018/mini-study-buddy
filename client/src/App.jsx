@@ -230,6 +230,8 @@ function Dashboard() {
   </div>;
 }
 
+// Promises vs Callbacks
+
 function ChatPage() {
   const { chatId: routeChatId } = useParams();
   const { refreshChats } = useContextOutlet();

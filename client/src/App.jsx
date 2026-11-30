@@ -1,13 +1,16 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Link, Navigate, NavLink, Outlet, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 
+// Hoisting and Temporal Dead Zone (TDZ)
 const AuthContext = createContext(null);
 const tokenKey = 'studyBuddyToken';
 
+// Promises vs Callbacks
 async function api(path, options = {}) {
   const token = localStorage.getItem(tokenKey);
   const headers = { ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...options.headers };
   if (token) headers.Authorization = `Bearer ${token}`;
+  // JavaScript Event Loop
   const response = await fetch(path, { ...options, headers, credentials: 'include' });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || `Request failed (${response.status}).`);

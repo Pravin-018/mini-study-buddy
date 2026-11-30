@@ -28,6 +28,7 @@ export async function generateEmbedding(client, content) {
   return response.data[0].embedding;
 }
 
+//addNote takes the note's text and converts it into an embedding(numerical representation)
 export async function addNote(client, userId, title, content) {
   const embedding = await generateEmbedding(client, content);
   const note = await Note.create({ userId, title, content, embedding });

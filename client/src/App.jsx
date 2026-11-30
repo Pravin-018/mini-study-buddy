@@ -10,7 +10,7 @@ async function api(path, options = {}) {
   const token = localStorage.getItem(tokenKey);
   const headers = { ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...options.headers };
   if (token) headers.Authorization = `Bearer ${token}`;
-  // JavaScript Event Loop
+  // Event Loop
   const response = await fetch(path, { ...options, headers, credentials: 'include' });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || `Request failed (${response.status}).`);

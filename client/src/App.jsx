@@ -10,7 +10,6 @@ async function api(path, options = {}) {
   const token = localStorage.getItem(tokenKey);
   const headers = { ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...options.headers };
   if (token) headers.Authorization = `Bearer ${token}`;
-  // Event Loop
   const response = await fetch(path, { ...options, headers, credentials: 'include' });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || `Request failed (${response.status}).`);
@@ -265,6 +264,7 @@ function ChatPage() {
     setMessages(previous => [...previous, { role: 'user', content: prompt }, { id: assistantId, role: 'assistant', content: '', notes: [] }]);
     try {
       const token = localStorage.getItem(tokenKey);
+      //Event loop
       const response = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
@@ -300,15 +300,17 @@ function ChatPage() {
             ? { ...message, content: message.content + payload.text } : message));
         }
       };
+      //event loop
       while (true) {
-        const { value, done: streamEnded } = await reader.read();
+        const { value, done: streamEnded } = await reader.read(); 
         buffer += decoder.decode(value || new Uint8Array(), { stream: !streamEnded });
-        const events = buffer.split('\n\n');
+        const events = buffer.split('\n\n'); //incomplete event
         buffer = events.pop() || '';
-        events.forEach(handleEvent);
+        events.forEach(handleEvent); //text event
         if (streamEnded) break;
       }
       if (buffer.trim()) handleEvent(buffer);
+      //final meta data (done event)
       if (!doneEvent) throw new Error('The response ended before completion.');
     } catch (err) {
       setError(err.message);

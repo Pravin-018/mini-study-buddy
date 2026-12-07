@@ -91,7 +91,7 @@ function Landing() {
       <section className="hero wrap-wide">
         <div className="hero-copy">
           <div className="eyebrow"><span className="status-dot" /> YOUR FRIENDLY AI STUDY PARTNER</div>
-          <h1>Make learning<br />feel <em>a little easier.</em></h1>
+          <h1>Make learning<br /><em>a little easier.</em></h1>
           <p>Ask questions, organize your notes, and make a study plan that works for you. One calm space for your next big idea.</p>
           <div className="hero-actions">
             <Link className="button button-large" to={user ? '/app' : '/register'}>Start studying <span>→</span></Link>
@@ -200,7 +200,6 @@ function AppLayout() {
   const { user, signOut } = useAuth();
   const [chats, setChats] = useState([]);
   const [mobileMenu, setMobileMenu] = useState(false);
-
   const refreshChats = () => api('/api/chats').then(setChats).catch(() => setChats([]));
 
   useEffect(() => {
@@ -278,7 +277,10 @@ function ChatPage() {
     setMessages([]);
     setError('');
     setUsedNotes([]);
-    if (routeChatId) api(`/api/chats/${routeChatId}`).then(chat => setMessages(chat.messages)).catch(err => setError(err.message));
+
+    if (routeChatId) {
+      api(`/api/chats/${routeChatId}`).then(chat => setMessages(chat.messages)).catch(err => setError(err.message));
+    }
   }, [routeChatId]);
 
   useEffect(() => {
@@ -344,47 +346,49 @@ function ChatPage() {
         }
       };
 
-      // Task Queue
-      const processEvents = events => new Promise((resolve, reject) => {
+      // Schedule each complete SSE batch as a task.
+      const processEventBatch = events => new Promise((resolve, reject) => {
         setTimeout(() => {
           try {
-            // Call Stack
+            // Process events synchronously in stream order.
             for (const event of events) {
               handleEvent(event);
             }
-            resolve();
-          } catch (err) {
-            reject(err);
+
+            // Resume the awaiting function through a microtask.
+            queueMicrotask(resolve);
+          } catch (error) {
+            reject(error);
           }
         }, 0);
       });
 
-      // Event Loop
       while (true) {
-        // Microtask Queue
+        // Awaiting read lets other JavaScript work run.
         const { value, done: streamEnded } = await reader.read();
 
-        buffer += decoder.decode(value || new Uint8Array(), { stream: !streamEnded });
+        buffer += decoder.decode(value || new Uint8Array(), {
+          stream: !streamEnded
+        });
 
-        // Incomplete SSE Event
+        // Split complete events and retain partial data.
         const events = buffer.split('\n\n');
         buffer = events.pop() || '';
 
-        // Sequential Event Processing
         if (events.length) {
-          await processEvents(events);
+          // Wait for this batch before reading the next chunk.
+          await processEventBatch(events);
         }
 
         if (streamEnded) break;
       }
 
+      // Process any final event left in the buffer.
       if (buffer.trim()) {
-        await processEvents([buffer]);
+        await processEventBatch([buffer]);
       }
 
-      if (!doneEvent) {
-        throw new Error('The response ended before completion.');
-      }
+      if (!doneEvent) throw new Error('The response ended before completion.');
     } catch (err) {
       setError(err.message);
       setMessages(previous => previous.filter(message => message.id !== assistantId));
@@ -534,7 +538,11 @@ function AdminPage() {
 
   useEffect(() => {
     Promise.all([api('/api/admin/stats'), api('/api/admin/users'), api('/api/admin/usage')])
-      .then(([nextStats, nextUsers, nextUsage]) => { setStats(nextStats); setUsers(nextUsers); setUsage(nextUsage); })
+      .then(([nextStats, nextUsers, nextUsage]) => {
+        setStats(nextStats);
+        setUsers(nextUsers);
+        setUsage(nextUsage);
+      })
       .catch(err => setError(err.message));
   }, []);
 

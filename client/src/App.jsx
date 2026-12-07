@@ -1,11 +1,11 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { Link, Navigate, NavLink, Outlet, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 
-// Hoisting and Temporal Dead Zone (TDZ)
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { Link, Navigate, NavLink, Outlet, Route, Routes, useNavigate, useParams, useOutletContext } from 'react-router-dom';
+
 const AuthContext = createContext(null);
 const tokenKey = 'studyBuddyToken';
 
-// Promises vs Callbacks
+// Promises and async requests
 async function api(path, options = {}) {
   const token = localStorage.getItem(tokenKey);
   const headers = { ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...options.headers };
@@ -19,6 +19,8 @@ async function api(path, options = {}) {
 function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+
+  // Initial authentication request
   useEffect(() => {
     const oauth = new URLSearchParams(window.location.search).get('oauth');
     if (localStorage.getItem(tokenKey) || oauth === 'success') {
@@ -30,6 +32,7 @@ function AuthProvider({ children }) {
     }
     if (oauth) window.history.replaceState({}, '', window.location.pathname);
   }, []);
+
   async function signIn(email, password, action) {
     const data = await api(`/api/auth/${action}`, {
       method: 'POST',
@@ -38,6 +41,7 @@ function AuthProvider({ children }) {
     localStorage.setItem(tokenKey, data.token);
     setUser(data.user);
   }
+
   async function signOut() {
     try { await api('/api/auth/logout', { method: 'POST' }); }
     finally {
@@ -45,6 +49,7 @@ function AuthProvider({ children }) {
       setUser(null);
     }
   }
+
   return <AuthContext.Provider value={{ user, loading, signIn, signOut }}>{children}</AuthContext.Provider>;
 }
 
@@ -67,6 +72,7 @@ function Landing() {
   const { user } = useAuth();
   const [ai, setAi] = useState(null);
   useEffect(() => { api('/api/status').then(setAi).catch(() => setAi({ aiConfigured: false })); }, []);
+
   return <div className="landing">
     <header className="landing-nav wrap-wide">
       <Brand />
@@ -124,7 +130,9 @@ function AuthPage({ mode }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
+
   if (user) return <Navigate to="/app" replace />;
+
   async function submit(event) {
     event.preventDefault();
     setError('');
@@ -136,6 +144,7 @@ function AuthPage({ mode }) {
     } catch (err) { setError(err.message); }
     finally { setBusy(false); }
   }
+
   return <main className="auth-screen">
     <div className="auth-top"><Brand /><Link to="/">Back to home</Link></div>
     <section className="auth-card">
@@ -180,6 +189,7 @@ function AppLayout() {
   const [mobileMenu, setMobileMenu] = useState(false);
   const refreshChats = () => api('/api/chats').then(setChats).catch(() => setChats([]));
   useEffect(() => { refreshChats(); }, []);
+
   return <div className="app-shell">
     <button className="mobile-menu-button" onClick={() => setMobileMenu(!mobileMenu)} aria-label="Toggle navigation">☰</button>
     <aside className={`sidebar ${mobileMenu ? 'sidebar-open' : ''}`}>
@@ -206,11 +216,14 @@ function Dashboard() {
   const { user } = useAuth();
   const [data, setData] = useState({ usage: null, notes: [], chats: [] });
   const [error, setError] = useState('');
+
+  // Parallel API requests
   useEffect(() => {
     Promise.all([api('/api/usage'), api('/api/notes'), api('/api/chats')])
       .then(([usage, notes, chats]) => setData({ usage, notes, chats }))
       .catch(err => setError(err.message));
   }, []);
+
   return <div className="page-content">
     <div className="welcome-banner"><div><span className="eyebrow">YOUR STUDY SPACE</span><h1>Good to see you, {user.email.split('@')[0]} <span>✦</span></h1><p>What would you like to learn today?</p><Link className="button button-white" to="/app/chat">Start a new chat <span>→</span></Link></div><div className="welcome-art">✺</div></div>
     {error && <div className="alert alert-error">{error}</div>}
@@ -229,11 +242,9 @@ function Dashboard() {
   </div>;
 }
 
-// Promises vs Callbacks
-
 function ChatPage() {
   const { chatId: routeChatId } = useParams();
-  const { refreshChats } = useContextOutlet();
+  const { refreshChats } = useOutletContext();
   const [messages, setMessages] = useState([]);
   const [question, setQuestion] = useState('');
   const [busy, setBusy] = useState(false);
@@ -243,6 +254,7 @@ function ChatPage() {
   const [demo, setDemo] = useState(false);
   const bottomRef = useRef(null);
   const navigate = useNavigate();
+
   useEffect(() => {
     setChatId(routeChatId || null);
     setMessages([]);
@@ -250,6 +262,7 @@ function ChatPage() {
     setUsedNotes([]);
     if (routeChatId) api(`/api/chats/${routeChatId}`).then(chat => setMessages(chat.messages)).catch(err => setError(err.message));
   }, [routeChatId]);
+
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
 
   async function send(text = question) {
@@ -260,38 +273,48 @@ function ChatPage() {
     setUsedNotes([]);
     setDemo(false);
     setBusy(true);
+
     const assistantId = `pending-${Date.now()}`;
     setMessages(previous => [...previous, { role: 'user', content: prompt }, { id: assistantId, role: 'assistant', content: '', notes: [] }]);
+
     try {
       const token = localStorage.getItem(tokenKey);
-      //Event loop
+
+      // SSE event stream
       const response = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         credentials: 'include',
         body: JSON.stringify({ question: prompt, chatId })
       });
+
       if (!response.ok) {
         const data = await response.json().catch(() => ({}));
         throw new Error(data.error || `Request failed (${response.status}).`);
       }
+
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
       let doneEvent = null;
+
       const handleEvent = raw => {
         const eventName = raw.split('\n').find(line => line.startsWith('event:'))?.slice(6).trim();
         const dataLine = raw.split('\n').find(line => line.startsWith('data:'));
         if (!dataLine) return;
+
         const payload = JSON.parse(dataLine.slice(5).trim());
+
         if (eventName === 'done') {
           doneEvent = payload;
           setUsedNotes(payload.notes || []);
           setDemo(Boolean(payload.demo));
+
           if (payload.chatId) {
             setChatId(payload.chatId);
             if (!routeChatId) navigate(`/app/chat/${payload.chatId}`, { replace: true });
           }
+
           refreshChats();
         } else if (eventName === 'error') {
           throw new Error(payload.error || 'The response failed.');
@@ -300,22 +323,34 @@ function ChatPage() {
             ? { ...message, content: message.content + payload.text } : message));
         }
       };
-      //event loop
+
+      // Event loop continuation
       while (true) {
-        const { value, done: streamEnded } = await reader.read(); 
+        const { value, done: streamEnded } = await reader.read();
         buffer += decoder.decode(value || new Uint8Array(), { stream: !streamEnded });
-        const events = buffer.split('\n\n'); //incomplete event
+
+        // SSE event parsing
+        const events = buffer.split('\n\n');
         buffer = events.pop() || '';
-        events.forEach(handleEvent); //text event
+
+        // Sequential event processing
+        for (const event of events) {
+          handleEvent(event);
+        }
+
         if (streamEnded) break;
       }
+
+      // Incomplete event buffer
       if (buffer.trim()) handleEvent(buffer);
-      //final meta data (done event)
+
       if (!doneEvent) throw new Error('The response ended before completion.');
     } catch (err) {
       setError(err.message);
       setMessages(previous => previous.filter(message => message.id !== assistantId));
-    } finally { setBusy(false); }
+    } finally {
+      setBusy(false);
+    }
   }
 
   return <div className="page-content chat-page">
@@ -342,10 +377,6 @@ function ChatPage() {
   </div>;
 }
 
-function useContextOutlet() {
-  return useOutletContextSafe();
-}
-
 function NotesPage() {
   const [notes, setNotes] = useState([]);
   const [title, setTitle] = useState('');
@@ -355,6 +386,7 @@ function NotesPage() {
   const [busy, setBusy] = useState(false);
   const reload = () => api('/api/notes').then(setNotes).catch(err => setError(err.message));
   useEffect(() => { reload(); }, []);
+
   async function save(event) {
     event.preventDefault();
     setError(''); setStatus(''); setBusy(true);
@@ -365,11 +397,13 @@ function NotesPage() {
     } catch (err) { setError(err.message); }
     finally { setBusy(false); }
   }
+
   async function remove(id) {
     setError('');
     try { await api(`/api/notes/${id}`, { method: 'DELETE' }); setNotes(current => current.filter(note => note.id !== id)); }
     catch (err) { setError(err.message); }
   }
+
   return <div className="page-content">
     <PageHeader eyebrow="YOUR KNOWLEDGE LIBRARY" title="My notes" description="Save your own study material and ask questions about it in chat." />
     {error && <div className="alert alert-error">{error}</div>}{status && <div className="alert alert-success">{status}</div>}
@@ -392,12 +426,14 @@ function PlannerPage() {
   const [checked, setChecked] = useState({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+
   async function generate(event) {
     event.preventDefault(); setBusy(true); setError(''); setPlan(null); setChecked({});
     try { setPlan(await api('/api/study-plan', { method: 'POST', body: JSON.stringify({ topic, minutes: Number(minutes), difficulty }) })); }
     catch (err) { setError(err.message); }
     finally { setBusy(false); }
   }
+
   return <div className="page-content">
     <PageHeader eyebrow="A PLAN THAT FITS YOUR DAY" title="Study planner" description="Choose a topic and the time you have. We’ll break it into smaller steps." />
     <div className="planner-layout">
@@ -411,6 +447,7 @@ function ProfilePage() {
   const { user, signOut } = useAuth();
   const [usage, setUsage] = useState(null);
   useEffect(() => { api('/api/usage').then(setUsage).catch(() => {}); }, []);
+
   return <div className="page-content"><PageHeader eyebrow="YOUR ACCOUNT" title="Profile" description="A quick look at your account and study activity." />
     <section className="content-card profile-card"><div className="profile-avatar">{user.email[0].toUpperCase()}</div><div className="profile-details"><span className="eyebrow">ACCOUNT DETAILS</span><h2>{user.email}</h2><p><span className="role-pill">{user.role}</span> &nbsp; Member since your account was created</p></div><Button variant="button-outline" onClick={signOut}>Log out</Button></section>
     <section className="content-card profile-usage"><span className="eyebrow">YOUR AI USAGE</span><h2>Activity at a glance</h2><div className="usage-row"><span>AI requests</span><b>{usage?.requests ?? '—'}</b></div><div className="usage-row"><span>Input tokens</span><b>{usage?.input_tokens?.toLocaleString() ?? '—'}</b></div><div className="usage-row"><span>Output tokens</span><b>{usage?.output_tokens?.toLocaleString() ?? '—'}</b></div><p className="muted">Estimated cost: ${usage?.estimated_cost_usd?.toFixed(4) ?? '0.0000'} · Estimates are not exact charges.</p></section>
@@ -422,11 +459,13 @@ function AdminPage() {
   const [users, setUsers] = useState([]);
   const [usage, setUsage] = useState([]);
   const [error, setError] = useState('');
+
   useEffect(() => {
     Promise.all([api('/api/admin/stats'), api('/api/admin/users'), api('/api/admin/usage')])
       .then(([nextStats, nextUsers, nextUsage]) => { setStats(nextStats); setUsers(nextUsers); setUsage(nextUsage); })
       .catch(err => setError(err.message));
   }, []);
+
   return <div className="page-content">
     <PageHeader eyebrow="ADMINISTRATION" title="Admin dashboard" description="Account totals and recorded AI usage across the app." />
     {error && <div className="alert alert-error">{error}</div>}
@@ -439,8 +478,6 @@ function AdminPage() {
 function FullLoading() {
   return <div className="full-loading"><span className="brand-mark">✦</span><p>Getting your study space ready…</p></div>;
 }
-
-import { useOutletContext as useOutletContextSafe } from 'react-router-dom';
 
 function App() {
   return <AuthProvider><Routes>
